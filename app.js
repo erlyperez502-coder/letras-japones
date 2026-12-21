@@ -360,7 +360,11 @@
     return lista.filter((u) => u && u.startsWith("spotify:track:"));
   }
 
-  const lotes = { entregadas: [], reponiendo: false };
+  const lotes = {
+    get entregadas() { return JSON.parse(localStorage.getItem("entregadas") || "[]"); },
+    set entregadas(v) { localStorage.setItem("entregadas", JSON.stringify(v)); },
+    reponiendo: false,
+  };
   function siguienteTanda(m, n) {
     const tanda = [];
     while (tanda.length < n) {
@@ -390,16 +394,18 @@
   // Cuando quedan pocas canciones de la tanda, se agrega la siguiente a la fila.
   async function reponerFila(uriActual) {
     const m = mazo();
-    if (!m || lotes.reponiendo) return;
+    if (!m || lotes.reponiendo || +localStorage.getItem("candado") > Date.now()) return;
     const pos = lotes.entregadas.indexOf(uriActual);
     if (pos < 0 || pos < lotes.entregadas.length - 6) return;
     lotes.reponiendo = true;
+    localStorage.setItem("candado", Date.now() + 40000);
     try {
       const tanda = siguienteTanda(m, LOTE);
       for (const uri of tanda) { await spotify("POST", "/me/player/queue?uri=" + encodeURIComponent(uri)); await dormir(120); }
       lotes.entregadas = lotes.entregadas.concat(tanda);
     } catch (e) { console.error("[fila]", e); }
     lotes.reponiendo = false;
+    localStorage.removeItem("candado");
   }
   async function llenarFuentes() {
     const sel = $("fuente");
@@ -414,6 +420,7 @@
   $("mezclar").onclick = mezclar;
 
   // ---------- Arranque ----------
+  if (location.hash === "#flotante") document.body.classList.add("flot");
   function cerrarSesion() { localStorage.removeItem("tok"); location.reload(); }
   $("salir").onclick = cerrarSesion;
   function pantallaEntrada(texto, boton) {
@@ -429,7 +436,10 @@
       catch (e) { pantallaEntrada(e.message, "Intentar de nuevo"); return; }
       history.replaceState({}, "", REDIRECT);
     } else if (p.get("error")) { pantallaEntrada("Spotify no dio permiso.", "Intentar de nuevo"); return; }
-    if (!localStorage.getItem("tok")) { pantallaEntrada("Conecta tu cuenta de Spotify para ver las letras y mezclar.", "Conectar con Spotify"); return; }
+    if (!localStorage.getItem("tok")) {
+      if (document.body.classList.contains("flot")) { $("letra").className = "msg"; $("letra").textContent = "Abre la app Letras y conecta tu cuenta de Spotify primero."; setTimeout(() => location.reload(), 5000); return; }
+      pantallaEntrada("Conecta tu cuenta de Spotify para ver las letras y mezclar.", "Conectar con Spotify"); return;
+    }
     $("salir").style.display = "";
     $("letra").textContent = "Pon una canción en Spotify y aparecerá aquí.";
     llenarFuentes(); sondear();
