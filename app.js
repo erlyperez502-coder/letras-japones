@@ -108,6 +108,114 @@
     return crudo.replace(/ {2,}/g, " ").trim();
   }
 
+  // ---------- Otros alfabetos: chino (pinyin), coreano, ruso, griego, árabe, hindi, tailandés… ----------
+  const HANGUL = /[가-힣]/;
+  const HAN = /[㐀-鿿]/;
+  const OTRO = /[\u0370-\u03FF\u0400-\u052F\u0590-\u05FF\u0600-\u06FF\u0900-\u0DFF\u0E00-\u0EFF\u10A0-\u10FF]/;
+  // Coreano: romanización oficial (RR) con las reglas de pronunciación (enlaces, nasales, ㅎ, palatalización).
+  const J_INI = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+  const J_FIN = [[], ["ㄱ"], ["ㄲ"], ["ㄱ", "ㅅ"], ["ㄴ"], ["ㄴ", "ㅈ"], ["ㄴ", "ㅎ"], ["ㄷ"], ["ㄹ"], ["ㄹ", "ㄱ"], ["ㄹ", "ㅁ"], ["ㄹ", "ㅂ"], ["ㄹ", "ㅅ"], ["ㄹ", "ㅌ"], ["ㄹ", "ㅍ"], ["ㄹ", "ㅎ"], ["ㅁ"], ["ㅂ"], ["ㅂ", "ㅅ"], ["ㅅ"], ["ㅆ"], ["ㅇ"], ["ㅈ"], ["ㅊ"], ["ㅋ"], ["ㅌ"], ["ㅍ"], ["ㅎ"]];
+  const R_INI = { ㄱ: "g", ㄲ: "kk", ㄴ: "n", ㄷ: "d", ㄸ: "tt", ㄹ: "r", ㅁ: "m", ㅂ: "b", ㅃ: "pp", ㅅ: "s", ㅆ: "ss", ㅇ: "", ㅈ: "j", ㅉ: "jj", ㅊ: "ch", ㅋ: "k", ㅌ: "t", ㅍ: "p", ㅎ: "h" };
+  const R_FIN = { ㄱ: "k", ㄴ: "n", ㄷ: "t", ㄹ: "l", ㅁ: "m", ㅂ: "p", ㅇ: "ng" };
+  const R_VOC = ["a","ae","ya","yae","eo","e","yeo","ye","o","wa","wae","oe","yo","u","wo","we","wi","yu","eu","ui","i"];
+  const NEUTRO = { ㄱ: "ㄱ", ㄲ: "ㄱ", ㅋ: "ㄱ", ㄴ: "ㄴ", ㄷ: "ㄷ", ㅅ: "ㄷ", ㅆ: "ㄷ", ㅈ: "ㄷ", ㅊ: "ㄷ", ㅌ: "ㄷ", ㅎ: "ㄷ", ㄹ: "ㄹ", ㅁ: "ㅁ", ㅂ: "ㅂ", ㅍ: "ㅂ", ㅇ: "ㅇ" };
+  const ASPIRADA = { ㄱ: "ㅋ", ㄷ: "ㅌ", ㅂ: "ㅍ", ㅈ: "ㅊ" };
+  function palabraCoreana(palabra) {
+    const sil = [...palabra].map((c) => {
+      const n = c.charCodeAt(0) - 0xac00;
+      return { i: J_INI[Math.floor(n / 588)], v: Math.floor((n % 588) / 28), f: [...J_FIN[n % 28]] };
+    });
+    for (let k = 0; k < sil.length; k++) {
+      const s = sil[k], sig = sil[k + 1];
+      if (!s.f.length) continue;
+      if (sig && sig.i === "ㅇ" && s.f[s.f.length - 1] !== "ㅇ") {
+        // el último sonido pasa a la sílaba siguiente (la ㅎ se pierde)
+        const mov = s.f.pop();
+        if (mov !== "ㅎ") sig.i = sig.v === 20 && mov === "ㄷ" ? "ㅈ" : sig.v === 20 && mov === "ㅌ" ? "ㅊ" : mov;
+      }
+      if (!s.f.length) continue;
+      let rep = NEUTRO[s.f[0]];
+      const ultimo = s.f[s.f.length - 1];
+      if (s.f.length === 2 && ultimo === "ㅎ" && sig && ASPIRADA[sig.i]) { sig.i = ASPIRADA[sig.i]; s.f = [s.f[0]]; rep = NEUTRO[s.f[0]]; }
+      else if (s.f.length === 1 && ultimo === "ㅎ" && sig && ASPIRADA[sig.i]) { sig.i = ASPIRADA[sig.i]; s.f = []; continue; }
+      if (sig) {
+        if (sig.i === "ㅎ" && ASPIRADA[rep]) { sig.i = sig.v === 20 && rep === "ㄷ" ? "ㅊ" : ASPIRADA[rep]; s.f = []; continue; }
+        if (sig.i === "ㄹ" && (rep === "ㅁ" || rep === "ㅇ" || rep === "ㄱ" || rep === "ㅂ")) sig.i = "ㄴ";
+        if ((sig.i === "ㄴ" || sig.i === "ㅁ")) rep = { ㄱ: "ㅇ", ㄷ: "ㄴ", ㅂ: "ㅁ" }[rep] || rep;
+        if (rep === "ㄴ" && sig.i === "ㄹ") rep = "ㄹ";
+        else if (rep === "ㄹ" && sig.i === "ㄴ") sig.i = "ㄹ";
+      }
+      s.f = [rep];
+    }
+    let sal = "", prevL = false;
+    for (const s of sil) {
+      sal += (s.i === "ㄹ" && prevL ? "l" : R_INI[s.i]) + R_VOC[s.v] + (s.f.length ? R_FIN[s.f[0]] : "");
+      prevL = s.f[0] === "ㄹ";
+    }
+    return sal;
+  }
+  function aCoreano(texto) {
+    return texto.replace(/[가-힣]+/g, palabraCoreana).replace(/ {2,}/g, " ").trim();
+  }
+
+  // Hindi / devanagari: con la 'a' que no se pronuncia al final y entre sílabas.
+  const D_CONS = { क: "k", ख: "kh", ग: "g", घ: "gh", ङ: "ng", च: "ch", छ: "chh", ज: "j", झ: "jh", ञ: "ny", ट: "t", ठ: "th", ड: "d", ढ: "dh", ण: "n", त: "t", थ: "th", द: "d", ध: "dh", न: "n", प: "p", फ: "ph", ब: "b", भ: "bh", म: "m", य: "y", र: "r", ल: "l", व: "v", श: "sh", ष: "sh", स: "s", ह: "h", "क़": "q", "ख़": "kh", "ग़": "g", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f" };
+  const D_VOC = { अ: "a", आ: "aa", इ: "i", ई: "ee", उ: "u", ऊ: "oo", ऋ: "ri", ए: "e", ऐ: "ai", ओ: "o", औ: "au", ऑ: "o" };
+  const D_MAT = { "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॉ": "o", "ॅ": "e" };
+  function palabraHindi(p) {
+    p = p.normalize("NFC").replace(/क्ष/g, "क्ष").replace(/ज्ञ/g, "ग्य");
+    const u = []; // unidades: { c: consonantes, v: vocal ("" = sin vocal, "a" inherente) }
+    const cs = [...p];
+    for (let k = 0; k < cs.length; k++) {
+      let ch = cs[k];
+      if (cs[k + 1] === "़") { ch += "़"; k++; }
+      if (D_CONS[ch] !== undefined) {
+        let c = ch === "क" && false ? "" : D_CONS[ch];
+        const ult = u[u.length - 1];
+        if (ult && ult.vir) { ult.c += c; ult.vir = false; ult.v = "a"; ult.inh = true; ult.grupo = true; continue; }
+        u.push({ c, v: "a", inh: true, vir: false });
+      } else if (ch === "्" && u.length) { const l = u[u.length - 1]; l.v = ""; l.vir = true; l.inh = false; }
+      else if (D_MAT[ch] && u.length) { const l = u[u.length - 1]; l.v = D_MAT[ch]; l.inh = false; l.vir = false; }
+      else if (D_VOC[ch]) u.push({ c: "", v: D_VOC[ch], inh: false, vir: false });
+      else if (ch === "ं" || ch === "ँ") { if (u.length) u[u.length - 1].nas = true; }
+      else if (ch === "ः") { if (u.length) u[u.length - 1].vis = true; }
+      else u.push({ c: ch, v: "", inh: false, vir: false, literal: true });
+    }
+    // la 'a' inherente se pierde al final y en medio, si la unidad siguiente conserva su vocal y no es un grupo de consonantes
+    const quedan = u.map(() => true);
+    for (let k = u.length - 1; k >= 1; k--) {
+      if (!u[k].inh) continue;
+      const ultimo = k === u.length - 1;
+      const sig = u[k + 1];
+      const sigVocal = sig && !sig.literal && quedan[k + 1] && (sig.v !== "" );
+      const sigGrupo = sig && sig.c.length > 1 && /[bcdfghjklmnpqrstvwxyz]{2}/.test(sig.c) && sig.c !== "ng" && !/^(kh|gh|ch|jh|th|dh|ph|bh|sh)$/.test(sig.c);
+      const prevVocal = u[k - 1].v !== "" && (u[k - 1].inh ? quedan[k - 1] : true);
+      if (ultimo || (!u[k].grupo && sigVocal && !sigGrupo && prevVocal)) quedan[k] = false;
+    }
+    return u.map((x, k) => x.c + (x.inh && !quedan[k] ? "" : x.v) + (x.nas ? "n" : "") + (x.vis ? "h" : "")).join("");
+  }
+  function aHindi(texto) {
+    return texto.replace(/[ऀ-ॿ]+/g, palabraHindi).replace(/ {2,}/g, " ").trim();
+  }
+  const cargaOtras = (() => { let p; return () => (p ||= Promise.all([
+    cargar("https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/dist/index.js"),
+    cargar("https://cdn.jsdelivr.net/npm/transliteration@2.7.0/dist/browser/bundle.umd.min.js"),
+  ])); })();
+  // Devuelve la romanización de una línea que no es japonesa, o "" si no hace falta.
+  async function aLatino(linea) {
+    if (HANGUL.test(linea)) return aCoreano(linea);
+    if (HAN.test(linea)) {
+      await cargaOtras();
+      return window.pinyinPro.pinyin(linea, { toneType: "symbol", type: "string" }).replace(/ {2,}/g, " ").trim();
+    }
+    if (/[ऀ-ॿ]/.test(linea)) return aHindi(linea);
+    if (OTRO.test(linea)) {
+      await cargaOtras();
+      return window.transliteration.transliterate(linea).replace(/ {2,}/g, " ").trim();
+    }
+    return "";
+  }
+
   // ---------- Traducción (servicio gratuito no oficial de Google) ----------
   const TRADUCTOR = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&tl=es&sl=auto&q=";
   const simple = (t) => t.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -184,18 +292,20 @@
       $("letra").appendChild(d); return d;
     });
     const textos = lineas.map((l) => l.texto);
-    const hayJapones = textos.some((t) => JAPONES.test(t));
-    // Traducción y romaji llegan después y se van poniendo.
+    const hayJapones = textos.some((t) => KANA.test(t)); // con kana, los kanji se leen como japonés
+    // Traducción y romanización llegan después y se van poniendo.
     traducir(textos).then((es) => { if (cancion?.id === id) es.forEach((e, i) => (nodos[i].querySelector(".e").textContent = e)); });
-    if (hayJapones) {
-      try {
-        const k = await prepararConversor();
-        for (let i = 0; i < textos.length; i++) {
-          if (cancion?.id !== id) return;
-          if (KANA.test(textos[i]) || /[㐀-鿿]/.test(textos[i])) nodos[i].querySelector(".r").textContent = await aRomaji(k, textos[i]);
-        }
-      } catch (e) { console.error("[romaji]", e); }
-    }
+    try {
+      const k = hayJapones ? await prepararConversor() : null;
+      for (let i = 0; i < textos.length; i++) {
+        if (cancion?.id !== id) return;
+        const linea = textos[i];
+        let r = "";
+        if (hayJapones && JAPONES.test(linea)) r = await aRomaji(k, linea);
+        else r = await aLatino(linea);
+        nodos[i].querySelector(".r").textContent = r;
+      }
+    } catch (e) { console.error("[romanización]", e); }
   }
 
   function pintarLinea() {
